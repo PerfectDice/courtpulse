@@ -1282,6 +1282,7 @@ const SV = {
   bounceT: 4.731,
   url: null,
   loaded: false,
+  fpsAuto: '',
   K_DRAG: 0.02114
 };
 
@@ -1382,9 +1383,9 @@ function renderServe() {
     <div class="card">
       <h2>코트 거리 · FPS 설정</h2>
       <div class="fgrid">
-        <label class="f">영상 FPS
-          <select onchange="SV.fps=+this.value;svRefresh();render()">
-            ${[30, 59.94, 60, 120, 240].map(v => `<option value="${v}" ${Math.abs(SV.fps-v)<0.05?'selected':''}>${v} fps</option>`).join('')}
+        <label class="f">영상 FPS ${SV.fpsAuto ? `<span class="tag ok" style="margin-left:4px">${esc(SV.fpsAuto)}</span>` : ''}
+          <select id="svFpsSel" onchange="SV.fps=+this.value;SV.fpsAuto='수동 선택';svRefresh();render()">
+            ${[...new Set([29.97, 30, 59.94, 60, 119.88, 120, 240, +SV.fps.toFixed(2)])].sort((a,b)=>a-b).map(v => `<option value="${v}" ${Math.abs(SV.fps-v)<0.05?'selected':''}>${v} fps</option>`).join('')}
           </select>
         </label>
         <label class="f">3D 비행 거리
@@ -1427,12 +1428,127 @@ function initServeUI() {
   };
 }
 
-function svLoadVideo(input) {
+async function svDetectFpsFromFile(file) {
+  // MP4/MOV 컨테이너의 moov -> trak(vide) -> mdia -> mdhd(timescale) & stts(delta) 파싱
+  const readSlice = async (start, end) => new DataView(await file.slice(start, end).arrayBuffer());
+  const str4 = (dv, o) => String.fromCharCode(dv.getUint8(o), dv.getUint8(o+1), dv.getUint8(o+2), dv.getUint8(o+3));
+  const findBoxInView = (dv, start, end, target) => {
+    let p = start;
+    while (p + 8 <= end) {
+      let sz = dv.getUint32(p);
+      const typ = str4(dv, p + 4);
+      let hdr = 8;
+      if (sz === 1 && p + 16 <= end) { sz = Number(dv.getBigUint64(p + 8)); hdr = 16; }
+      else if (sz === 0) sz = end - p;
+      if (sz < hdr || p + sz > end) break;
+      if (typ === target) return { start: p + hdr, end: p + sz };
+      p += sz;
+    }
+    return null;
+  };
+  try {
+    // 1) 파일 전체에서 moov 박스 위치 탐색 (최대 50스텝 점프)
+    let pos = 0, moovBuf = null;
+    for (let step = 0; step < 64 && pos + 8 <= file.size; step++) {
+      const hdr = await readSlice(pos, Math.min(file.size, pos + 16));
+      let sz = hdr.getUint32(0);
+      const typ = str4(hdr, 4);
+      let hlen = 8;
+      if (sz === 1 && hdr.byteLength >= 16) { sz = Number(hdr.getBigUint64(8)); hlen = 16; }
+      else if (sz === 0) sz = file.size - pos;
+      if (sz < hlen) break;
+      if (typ === 'moov') {
+        if (sz <= 8 * 1024 * 1024) moovBuf = await readSlice(pos + hlen, pos + sz);
+        break;
+      }
+      pos += sz;
+    }
+    if (!moovBuf) return null;
+    // 2) 모든 trak 순회하여 비디오 트랙(hdlr === 'vide') 찾기
+    let p = 0, end = moovBuf.byteLength;
+    while (p + 8 <= end) {
+      let sz = moovBuf.getUint32(p), typ = str4(moovBuf, p + 4), hdr = 8;
+      if (sz === 1) { sz = Number(moovBuf.getBigUint64(p + 8)); hdr = 16; }
+      if (sz < hdr || p + sz > end) break;
+      if (typ === 'trak') {
+        const mdia = findBoxInView(moovBuf, p + hdr, p + sz, 'mdia');
+        if (mdia) {
+          const hdlr = findBoxInView(moovBuf, mdia.start, mdia.end, 'hdlr');
+          const isVide = hdlr && (hdlr.start + 12 <= hdlr.end) && str4(moovBuf, hdlr.start + 8) === 'vide';
+          if (isVide) {
+            const mdhd = findBoxInView(moovBuf, mdia.start, mdia.end, 'mdhd');
+            const minf = findBoxInView(moovBuf, mdia.start, mdia.end, 'minf');
+            const stbl = minf && findBoxInView(moovBuf, minf.start, minf.end, 'stbl');
+            const stts = stbl && findBoxInView(moovBuf, stbl.start, stbl.end, 'stts');
+            if (mdhd && stts) {
+              const ver = moovBuf.getUint8(mdhd.start);
+              const tsOff = ver === 1 ? mdhd.start + 20 : mdhd.start + 12;
+              const timescale = moovBuf.getUint32(tsOff);
+              const entryCount = moovBuf.getUint32(stts.start + 4);
+              let totalSamples = 0, totalDur = 0;
+              for (let i = 0; i < entryCount && stts.start + 8 + (i + 1) * 8 <= stts.end; i++) {
+                const cnt = moovBuf.getUint32(stts.start + 8 + i * 8);
+                const dlt = moovBuf.getUint32(stts.start + 12 + i * 8);
+                totalSamples += cnt;
+                totalDur += cnt * dlt;
+              }
+              if (timescale > 0 && totalDur > 0 && totalSamples > 0) {
+                let fps = (totalSamples * timescale) / totalDur;
+                for (const std of [23.976, 24, 25, 29.97, 30, 50, 59.94, 60, 119.88, 120, 240]) {
+                  if (Math.abs(fps - std) < 0.08) { fps = std; break; }
+                }
+                return +fps.toFixed(2);
+              }
+            }
+          }
+        }
+      }
+      p += sz;
+    }
+  } catch (e) {}
+  return null;
+}
+
+function svDetectFpsFromPlayback(v) {
+  if (!v || typeof v.requestVideoFrameCallback !== 'function') return;
+  const deltas = [];
+  let prev = null, count = 0;
+  const cb = (now, meta) => {
+    if (prev !== null && meta.mediaTime > prev) deltas.push(meta.mediaTime - prev);
+    prev = meta.mediaTime;
+    count++;
+    if (count < 12 && !v.paused && !v.ended) {
+      v.requestVideoFrameCallback(cb);
+    } else if (deltas.length >= 4) {
+      deltas.sort((a, b) => a - b);
+      const med = deltas[Math.floor(deltas.length / 2)];
+      if (med > 0.002 && med < 0.1) {
+        let fps = 1 / med;
+        for (const std of [23.976, 24, 25, 29.97, 30, 50, 59.94, 60, 119.88, 120, 240]) {
+          if (Math.abs(fps - std) < 0.3) { fps = std; break; }
+        }
+        SV.fps = +fps.toFixed(2);
+        SV.fpsAuto = `재생 감지 ${SV.fps}`;
+        svRefresh();
+        render();
+      }
+    }
+  };
+  v.requestVideoFrameCallback(cb);
+}
+
+async function svLoadVideo(input) {
   const f = input.files && input.files[0];
   if (!f) return;
   if (SV.url) URL.revokeObjectURL(SV.url);
   SV.url = URL.createObjectURL(f);
   SV.loaded = false;
+  SV.fpsAuto = '';
+  const detectedFps = await svDetectFpsFromFile(f);
+  if (detectedFps) {
+    SV.fps = detectedFps;
+    SV.fpsAuto = `자동 감지`;
+  }
   const v = $('#svVid'), ph = $('#svPh'), hud = $('#svHud'), fn = $('#svFileName');
   if (fn) fn.textContent = f.name;
   if (ph) ph.style.display = 'none';
@@ -1444,9 +1560,11 @@ function svLoadVideo(input) {
       SV.loaded = true;
       SV.impactT = 0;
       SV.bounceT = Math.min(v.duration || 1, 0.5);
+      render();
       const sc = $('#svScrub'); if (sc) { sc.disabled = false; sc.max = v.duration || 10; sc.value = 0; }
+      if (!detectedFps) svDetectFpsFromPlayback(v);
       svRefresh();
-      toast('영상을 불러왔습니다. 타격과 바운드 시점을 지정하세요');
+      toast(detectedFps ? `영상 로드 완료 · ${detectedFps} fps 자동 감지!` : '영상을 불러왔습니다. 재생 시 FPS가 자동 측정됩니다');
     };
     v.ontimeupdate = () => {
       const t = v.currentTime || 0;
