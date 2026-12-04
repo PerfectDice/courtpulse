@@ -191,6 +191,7 @@ function defaultState() {
     events: [],       // 한울방식 대진(정모)
     matches: [],      // 전적 (대진표에서 가져온 것 + 직접 입력)
     rackets: [],      // 텐션 측정용 라켓 프로필
+    serves: [],       // 서브 속도 측정 기록
     dues: { fee: 30000, paid: {} },
     settle: { court: 0, balls: 0, etc: 0, people: 0, account: '' },
     draft: { title: '정기 모임', courts: 3, rule: '6게임 노애드 (5:5 타이브레이크)', attendees: [], divCount: 1, divs: [], seed: 0 },
@@ -588,10 +589,11 @@ const ICONS = {
   draw: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg>',
   rank: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
   tension: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h3l3-7 4 14 3-9 2 2h5"/></svg>',
+  serve: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6a9 9 0 0 1 12.8 12.8M18.4 5.6a9 9 0 0 0-12.8 12.8"/></svg>',
   money: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 10v4M18 10v4"/></svg>',
   set: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M17 4.5a3.5 3.5 0 0 1 0 7M21.5 20c-.4-2-1.4-3.6-3-4.6"/></svg>'
 };
-const TABS = [['draw', '대진표'], ['rank', '전적·랭킹'], ['tension', '텐션 측정'], ['money', '정산·회비'], ['set', '회원·설정']];
+const TABS = [['draw', '대진표'], ['rank', '전적·랭킹'], ['tension', '텐션 측정'], ['serve', '서브 속도'], ['money', '정산·회비'], ['set', '회원·설정']];
 function renderTabs() {
   // 탭 버튼은 한 번만 만들고 클래스만 바꿈 (입력칸 change → 재렌더 때 버튼이 교체되면 첫 터치가 씹힘)
   const nav = $('#tabs');
@@ -609,13 +611,14 @@ function render() {
 }
 function renderNow() {
   renderTabs();
-  const f = { draw: renderDraw, rank: renderRank, tension: renderTension, money: renderMoney, set: renderSettings }[S.ui.tab] || renderDraw;
+  const f = { draw: renderDraw, rank: renderRank, tension: renderTension, serve: renderServe, money: renderMoney, set: renderSettings }[S.ui.tab] || renderDraw;
   $('#main').innerHTML = f();
   afterRender();
 }
 function afterRender() {
   if (S.ui.tab === 'rank' && S.ui.playerId) drawRatingChart();
   if (S.ui.tab === 'tension') drawSpectrum(null);
+  if (S.ui.tab === 'serve') initServeUI();
 }
 
 /* ---------- 6-1. 대진표 탭 ---------- */
@@ -1266,6 +1269,251 @@ window.addEventListener('pagehide', audioStop);
 document.addEventListener('visibilitychange', () => { if (document.hidden) audioStop(); });
 render();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => { });
+
+/* =========================================================
+   6-3b. 서브 속도 측정 탭
+   ========================================================= */
+const SV = {
+  mode: 'video', // 'video' | 'quick'
+  fps: 59.94,
+  dist: 18.0,
+  quickN: 30,
+  impactT: 4.231,
+  bounceT: 4.731,
+  url: null,
+  loaded: false,
+  K_DRAG: 0.02114
+};
+
+function svCalc() {
+  const fps = Math.max(10, +SV.fps || 59.94);
+  const dist = Math.max(5, +SV.dist || 18.0);
+  let dt = 0, frames = 0;
+  if (SV.mode === 'quick') {
+    frames = Math.max(1, +SV.quickN || 30);
+    dt = frames / fps;
+  } else {
+    dt = SV.bounceT - SV.impactT;
+    if (dt <= 0.02) return null;
+    frames = dt * fps;
+  }
+  const vAvg = (dist / dt) * 3.6;
+  const v0 = ((Math.exp(SV.K_DRAG * dist) - 1) / (SV.K_DRAG * dt)) * 3.6;
+  const avgConst = Math.round(dist * fps * 3.6);
+  const initConst = Math.round(avgConst * ((Math.exp(SV.K_DRAG * dist) - 1) / (SV.K_DRAG * dist)));
+  return { v0, vAvg, frames, dt, dist, fps, avgConst, initConst };
+}
+
+function renderServe() {
+  if (!S.serves) S.serves = [];
+  const res = svCalc();
+  const logs = S.serves.slice(0, 15);
+  return `<div class="grid g2">
+  <div class="grid" style="align-content:start">
+    <div class="card">
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <h2 style="margin:0">서브 속도 측정</h2>
+        <div class="row" style="gap:6px">
+          <button class="b ${SV.mode==='video'?'p':''}" onclick="SV.mode='video';render()">영상 측정</button>
+          <button class="b ${SV.mode==='quick'?'p':''}" onclick="SV.mode='quick';render()">프레임 수 입력</button>
+        </div>
+      </div>
+
+      <div class="row sp" style="background:var(--bg);padding:12px;border-radius:12px;border:1px solid var(--line);align-items:flex-end">
+        <div>
+          <div class="mut xs">임팩트 초속 (스피드건 기준)</div>
+          <div class="big" style="color:var(--acc)" id="svV0">${res ? res.v0.toFixed(1) : '--'} <span style="font-size:15px">km/h</span></div>
+        </div>
+        <div style="margin-left:auto;text-align:right">
+          <div class="mut xs">비행 평균 속도</div>
+          <div class="kpi"><span class="v" id="svVavg">${res ? res.vAvg.toFixed(1) : '--'}</span> <span class="xs mut">km/h</span></div>
+          <div class="mut xs" id="svMeta">${res ? `${res.frames.toFixed(1)}F · ${res.dt.toFixed(3)}s · ${res.dist.toFixed(1)}m` : '시점을 다시 지정하세요'}</div>
+        </div>
+      </div>
+      <div class="row sp" style="justify-content:space-between;align-items:center">
+        <span class="mut xs" id="svFormula">${res ? `간편식: 초속 ≈ ${res.initConst.toLocaleString()}÷N · 평균 ≈ ${res.avgConst.toLocaleString()}÷N` : ''}</span>
+        <button class="b p" onclick="svSaveRecord()">+ 기록 저장</button>
+      </div>
+
+      ${SV.mode === 'video' ? `
+      <div class="sp">
+        <div class="row" style="justify-content:space-between;align-items:center">
+          <label class="b" style="cursor:pointer">📁 서브 영상 선택<input type="file" id="svFile" accept="video/*" style="display:none" onchange="svLoadVideo(this)"></label>
+          <span class="mut xs" id="svFileName">${SV.loaded ? '영상 로드됨' : '로컬 파일만 사용 (업로드 안 됨)'}</span>
+        </div>
+        <div class="sp" style="background:#000;border-radius:10px;overflow:hidden;position:relative;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center">
+          <video id="svVid" playsinline muted style="width:100%;height:100%;object-fit:contain;${SV.url?'':'display:none'}"></video>
+          <div id="svPh" class="mut xs" style="text-align:center;padding:16px;${SV.url?'display:none':''}">스마트폰 갤러리의 서브 영상을 선택하세요.<br>60fps 이상 영상에서 가장 정확합니다.</div>
+          <div id="svHud" style="position:absolute;top:8px;left:8px;background:rgba(0,0,0,.72);color:#fff;padding:3px 8px;border-radius:6px;font-size:12px;font-variant-numeric:tabular-nums;${SV.url?'':'display:none'}">0.000s · 0F</div>
+        </div>
+        <input type="range" id="svScrub" min="0" max="10" step="0.001" value="0" style="width:100%;margin-top:8px" oninput="svScrubTo(this.value)" ${SV.loaded?'':'disabled'}>
+        <div class="row sp" style="gap:6px">
+          <button class="b grow" onclick="svStep(-5)">-5F</button>
+          <button class="b grow" onclick="svStep(-1)">-1F</button>
+          <button class="b p grow" id="svPlayBtn" onclick="svTogglePlay()">재생</button>
+          <button class="b grow" onclick="svStep(1)">+1F</button>
+          <button class="b grow" onclick="svStep(5)">+5F</button>
+        </div>
+        <div class="fgrid sp">
+          <div class="card" style="padding:10px;margin:0">
+            <div class="mut xs">1. 타격(임팩트)</div>
+            <div class="row" style="justify-content:space-between;align-items:center;margin-top:4px">
+              <b id="svImpTxt" style="font-variant-numeric:tabular-nums">${SV.impactT.toFixed(3)}s (${(SV.impactT*SV.fps).toFixed(1)}F)</b>
+              <button class="b" onclick="svMark('impact')">지정</button>
+            </div>
+          </div>
+          <div class="card" style="padding:10px;margin:0">
+            <div class="mut xs">2. 상대 코트 바운드</div>
+            <div class="row" style="justify-content:space-between;align-items:center;margin-top:4px">
+              <b id="svBncTxt" style="font-variant-numeric:tabular-nums">${SV.bounceT.toFixed(3)}s (${(SV.bounceT*SV.fps).toFixed(1)}F)</b>
+              <button class="b" onclick="svMark('bounce')">지정</button>
+            </div>
+          </div>
+        </div>
+      </div>` : `
+      <div class="sp">
+        <label class="f">타격 → 바운드 프레임 수 (N): <b id="svQuickLbl">${SV.quickN} 프레임</b>
+          <input type="range" min="15" max="80" step="0.5" value="${SV.quickN}" oninput="SV.quickN=+this.value;$('#svQuickIn').value=this.value;$('#svQuickLbl').textContent=this.value+' 프레임';svRefresh()">
+        </label>
+        <div class="row sp"><input type="number" id="svQuickIn" min="5" max="300" step="0.5" value="${SV.quickN}" class="grow" oninput="SV.quickN=+this.value||30;$('#svQuickLbl').textContent=SV.quickN+' 프레임';svRefresh()"><span class="mut xs">프레임</span></div>
+      </div>`}
+    </div>
+
+    <div class="card">
+      <h2>코트 거리 · FPS 설정</h2>
+      <div class="fgrid">
+        <label class="f">영상 FPS
+          <select onchange="SV.fps=+this.value;svRefresh();render()">
+            ${[30, 59.94, 60, 120, 240].map(v => `<option value="${v}" ${Math.abs(SV.fps-v)<0.05?'selected':''}>${v} fps</option>`).join('')}
+          </select>
+        </label>
+        <label class="f">3D 비행 거리
+          <select onchange="SV.dist=+this.value;svRefresh();render()">
+            <option value="17.0" ${Math.abs(SV.dist-17.0)<0.05?'selected':''}>짧은 서브 (17.0 m)</option>
+            <option value="18.0" ${Math.abs(SV.dist-18.0)<0.05?'selected':''}>일반 / T서브 (18.0 m)</option>
+            <option value="18.6" ${Math.abs(SV.dist-18.6)<0.05?'selected':''}>깊은 서브 (18.6 m)</option>
+          </select>
+        </label>
+      </div>
+      <div class="note sp">단일 카메라 60fps 영상 기준 ±5 km/h 내외의 오차가 있으며, 공이 날아간 <b>프레임 수(N)</b>로 <code>4,730 ÷ N</code>을 나누는 것과 동일한 원리입니다.</div>
+    </div>
+  </div>
+
+  <div class="grid" style="align-content:start">
+    <div class="card">
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <h2 style="margin:0">서브 측정 기록</h2>
+        ${logs.length ? `<button class="b d" onclick="S.serves=[];save();render()">전체 삭제</button>` : ''}
+      </div>
+      ${logs.length ? `<div class="tw sp"><table><thead><tr><th>날짜</th><th class="n">초속</th><th class="n">평균</th><th class="n">프레임</th><th></th></tr></thead><tbody>
+      ${logs.map((l, i) => `<tr><td>${esc(l.date)}</td><td class="n"><b>${l.v0.toFixed(1)}</b></td><td class="n">${l.vAvg.toFixed(1)}</td><td class="n">${l.frames.toFixed(1)}F</td><td class="n"><button class="b d" style="padding:2px 8px;min-height:26px" onclick="S.serves.splice(${i},1);save();render()">×</button></td></tr>`).join('')}
+      </tbody></table></div>` : '<div class="empty sp">측정 후 <b>+ 기록 저장</b>을 누르면 여기에 기록됩니다.</div>'}
+    </div>
+  </div></div>`;
+}
+
+function initServeUI() {
+  const v = $('#svVid');
+  if (!v || !SV.url) return;
+  if (v.src !== SV.url) v.src = SV.url;
+  v.ontimeupdate = () => {
+    const t = v.currentTime || 0;
+    const sc = $('#svScrub'); if (sc) sc.value = t;
+    const hud = $('#svHud'); if (hud) hud.textContent = `${t.toFixed(3)}s · ${Math.round(t * SV.fps)}F`;
+  };
+  v.onloadedmetadata = () => {
+    SV.loaded = true;
+    const sc = $('#svScrub'); if (sc) { sc.disabled = false; sc.max = v.duration || 10; }
+  };
+}
+
+function svLoadVideo(input) {
+  const f = input.files && input.files[0];
+  if (!f) return;
+  if (SV.url) URL.revokeObjectURL(SV.url);
+  SV.url = URL.createObjectURL(f);
+  SV.loaded = false;
+  const v = $('#svVid'), ph = $('#svPh'), hud = $('#svHud'), fn = $('#svFileName');
+  if (fn) fn.textContent = f.name;
+  if (ph) ph.style.display = 'none';
+  if (hud) hud.style.display = 'block';
+  if (v) {
+    v.style.display = 'block';
+    v.src = SV.url;
+    v.onloadedmetadata = () => {
+      SV.loaded = true;
+      SV.impactT = 0;
+      SV.bounceT = Math.min(v.duration || 1, 0.5);
+      const sc = $('#svScrub'); if (sc) { sc.disabled = false; sc.max = v.duration || 10; sc.value = 0; }
+      svRefresh();
+      toast('영상을 불러왔습니다. 타격과 바운드 시점을 지정하세요');
+    };
+    v.ontimeupdate = () => {
+      const t = v.currentTime || 0;
+      const sc = $('#svScrub'); if (sc) sc.value = t;
+      if (hud) hud.textContent = `${t.toFixed(3)}s · ${Math.round(t * SV.fps)}F`;
+    };
+  }
+}
+
+function svScrubTo(val) {
+  const v = $('#svVid'); if (!v || !SV.loaded) return;
+  v.pause();
+  const pb = $('#svPlayBtn'); if (pb) pb.textContent = '재생';
+  v.currentTime = +val;
+}
+
+function svStep(n) {
+  const v = $('#svVid'); if (!v || !SV.loaded) return toast('먼저 서브 영상을 선택하세요', 'err');
+  v.pause();
+  const pb = $('#svPlayBtn'); if (pb) pb.textContent = '재생';
+  v.currentTime = Math.min(v.duration || 999, Math.max(0, v.currentTime + n / SV.fps));
+}
+
+function svTogglePlay() {
+  const v = $('#svVid'), pb = $('#svPlayBtn');
+  if (!v || !SV.loaded) return toast('먼저 서브 영상을 선택하세요', 'err');
+  if (v.paused) { v.play(); if (pb) pb.textContent = '일시정지'; }
+  else { v.pause(); if (pb) pb.textContent = '재생'; }
+}
+
+function svMark(which) {
+  const v = $('#svVid');
+  if (!v || !SV.loaded) return toast('먼저 서브 영상을 선택하세요', 'err');
+  if (which === 'impact') SV.impactT = v.currentTime;
+  else SV.bounceT = v.currentTime;
+  svRefresh();
+  toast(which === 'impact' ? `타격 지정: ${SV.impactT.toFixed(3)}s` : `바운드 지정: ${SV.bounceT.toFixed(3)}s`);
+}
+
+function svRefresh() {
+  const res = svCalc();
+  const el0 = $('#svV0'), elA = $('#svVavg'), elM = $('#svMeta'), elF = $('#svFormula');
+  const imp = $('#svImpTxt'), bnc = $('#svBncTxt');
+  if (imp) imp.textContent = `${SV.impactT.toFixed(3)}s (${(SV.impactT*SV.fps).toFixed(1)}F)`;
+  if (bnc) bnc.textContent = `${SV.bounceT.toFixed(3)}s (${(SV.bounceT*SV.fps).toFixed(1)}F)`;
+  if (!res) {
+    if (el0) el0.innerHTML = '-- <span style="font-size:15px">km/h</span>';
+    if (elA) elA.textContent = '--';
+    if (elM) elM.textContent = '바운드는 타격 이후여야 합니다';
+    return;
+  }
+  if (el0) el0.innerHTML = `${res.v0.toFixed(1)} <span style="font-size:15px">km/h</span>`;
+  if (elA) elA.textContent = res.vAvg.toFixed(1);
+  if (elM) elM.textContent = `${res.frames.toFixed(1)}F · ${res.dt.toFixed(3)}s · ${res.dist.toFixed(1)}m`;
+  if (elF) elF.textContent = `간편식: 초속 ≈ ${res.initConst.toLocaleString()}÷N · 평균 ≈ ${res.avgConst.toLocaleString()}÷N`;
+}
+
+function svSaveRecord() {
+  const res = svCalc();
+  if (!res) return toast('유효한 시점을 먼저 지정하세요', 'err');
+  if (!S.serves) S.serves = [];
+  S.serves.unshift({ date: today(), v0: res.v0, vAvg: res.vAvg, frames: res.frames, dt: res.dt, dist: res.dist, fps: res.fps });
+  if (S.serves.length > 30) S.serves.pop();
+  save();
+  render();
+  toast('서브 기록을 저장했어요');
+}
 </script>
 </body>
 </html>
