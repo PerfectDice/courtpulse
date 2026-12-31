@@ -1,1 +1,145 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#12463c">
+<meta property="og:title" content="테니스 대회 점수판">
+<meta property="og:description" content="대진표, 경기 결과, 실시간 순위">
+<title>테니스 대회 점수판</title>
+<style>
+:root{--bg:#eef3ee;--card:#fff;--ink:#16302b;--mut:#566b64;--line:#dde6e0;--head:#12463c;--bar:#1d6152;--ball:#d8ea3c;--win:#d5eedc;--me:#fff3b8;--m:#1f5f8b;--w:#b8436d;--x:#4f7324;--bad:#b42318}
+*{box-sizing:border-box;margin:0}[hidden]{display:none!important}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;word-break:keep-all;padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+button,select{font:inherit;color:inherit}button{cursor:pointer;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:3px solid #2f80ed;outline-offset:2px}
+header{background:var(--head);color:#fff;padding:18px 16px 14px;border-bottom:5px solid var(--ball)}
+header>div,main{max-width:640px;margin:0 auto}h1{font-size:22px;line-height:1.3}header p{color:#d3e6de;font-size:14px}
+#sync{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;font-size:13px;color:#d3e6de}#sync button{background:none;border:1px solid #6b9a8c;border-radius:8px;color:#fff;padding:5px 12px;min-height:34px}#sync.err span{color:#ffd1cb;font-weight:700}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);padding:10px 12px 6px}nav div{max-width:616px;margin:0 auto;display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:#dce6df;border-radius:12px;padding:4px}
+nav button{border:0;background:none;border-radius:9px;min-height:42px;font-weight:700;color:var(--mut)}nav button[aria-selected=true]{background:#fff;color:var(--head);box-shadow:0 1px 3px #0002}
+main{padding:6px 12px}.card{background:var(--card);border-radius:14px;overflow:hidden;margin-bottom:14px}
+.rh{background:var(--bar);color:#fff;padding:9px 14px;display:flex;justify-content:space-between;align-items:center;font-weight:700}.rh small{font-weight:400;font-size:14px}.now .rh{background:#8a4b00}
+.m{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:9px 12px 11px}button.m:active{background:#f3f7f4}
+.mt{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--mut);margin-bottom:5px}.tag{color:#fff;border-radius:6px;padding:0 7px;font-weight:700}.남복{background:var(--m)}.여복{background:var(--w)}.혼복{background:var(--x)}.mt em{margin-left:auto;font-style:normal;color:var(--bar);font-weight:700}
+.vs{display:grid;grid-template-columns:1fr 84px 1fr;align-items:center;gap:6px}.tm{border-radius:9px;padding:5px 4px;text-align:center;font-weight:700;line-height:1.35}.tm.win{background:var(--win)}.tm span{display:inline-block;padding:0 4px;border-radius:5px}.me{background:var(--me)}
+.sc{text-align:center;font-size:23px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}.sc.no{font-size:14px;font-weight:700;color:var(--bar);border:1.5px dashed #8db3a5;border-radius:9px;padding:8px 0}.sc.wait{font-size:15px;color:#7b8f88}
+#lock{display:block;margin:4px auto 0;background:none;border:0;color:var(--mut);text-decoration:underline;min-height:44px;padding:0 16px;font-size:14px}
+.rest{padding:8px 14px;font-size:14px;color:var(--mut);background:#f6f9f6}.rules{padding:12px 16px;font-size:14px}.rules li{margin-left:16px}
+label.pick{display:flex;align-items:center;gap:10px;padding:11px 14px;font-weight:700}select{flex:1;min-width:0;min-height:44px;border:1px solid #b9c9c0;border-radius:10px;background:#fff;padding:0 10px}
+.next{padding:12px 14px;border-top:1px solid var(--line);background:#fffbe6}.next b{font-size:17px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th{font-size:13px;color:var(--mut);background:#f1f5f2;padding:7px 2px}td{text-align:center;padding:9px 2px;border-top:1px solid var(--line)}td.n{font-weight:700}tr.top td{background:#fdf0b5}.hint{font-size:14px;color:var(--mut);padding:0 4px 12px}
+dialog{border:0;padding:0;width:min(440px,calc(100vw - 24px));margin:auto;border-radius:18px;color:var(--ink)}dialog::backdrop{background:#0b1f1a99}.dlg{padding:18px 16px}.dlg h2{font-size:18px;text-align:center}
+.step{display:grid;grid-template-columns:1fr 54px 56px 54px;gap:8px;align-items:center;margin-top:14px}.step b{line-height:1.35}.step button{height:54px;border:0;border-radius:12px;background:#dfeae3;font-size:26px;font-weight:700}.step output{text-align:center;font-size:32px;font-weight:800;font-variant-numeric:tabular-nums}
+.act{display:grid;grid-template-columns:1fr 2fr;gap:8px;margin-top:18px}.act button,.wide{min-height:50px;border:0;border-radius:12px;font-weight:700;background:#e7ede9}.act .ok{background:var(--bar);color:#fff}.act button:disabled{opacity:.55}.wide{width:100%;margin-top:8px;background:none;color:var(--bad)}
+#msg,#lm{min-height:22px;margin-top:10px;font-size:14px;color:var(--bad);text-align:center}#pinbox{margin-top:12px;display:flex;gap:10px;align-items:center;font-weight:700}#pinbox input{font:inherit;flex:1;min-width:0;height:46px;border:1px solid #b9c9c0;border-radius:10px;padding:0 12px}
+#toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#16302b;color:#fff;border-radius:12px;padding:10px 18px;font-weight:700;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw}#toast.on{opacity:1}
+</style>
+</head>
+<body>
+<header><div><h1 id="title">테니스 대회 점수판</h1><p id="sub"></p><div id="sync" role="status"><span id="stxt">불러오는 중…</span><button id="re" type="button">새로고침</button></div></div></header>
+<nav><div role="tablist"><button role="tab" data-t="draw" aria-selected="true">대진표</button><button role="tab" data-t="rank" aria-selected="false">순위</button><button role="tab" data-t="mine" aria-selected="false">내 경기</button></div></nav>
+<main id="main"></main>
+<button id="lock" type="button">점수 입력자 로그인</button>
+<dialog id="dlg"><div class="dlg"><h2 id="dt"></h2><div id="steps"></div><div id="msg" role="alert"></div><div class="act"><button type="button" id="no">닫기</button><button type="button" id="ok" class="ok">저장</button></div><button type="button" class="wide" id="del">점수 지우기</button></div></dialog>
+<dialog id="ld"><form class="dlg" id="lf"><h2>점수 입력자 로그인</h2><div id="pinbox"><label for="pin">비밀번호</label><input id="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="12"></div><div id="lm" role="alert"></div><div class="act"><button type="button" id="lno">닫기</button><button class="ok" id="lok">확인</button></div></form></dialog>
+<div id="toast" role="status"></div>
+<script>
+/* 구글 Apps Script 웹 앱 주소 (…/exec) */
+const API = 'https://script.google.com/macros/s/AKfycbzdnwonhgAvJ_by1SOh-OU9wWHCbP6lBfEWCURKPubuvu-17mxCQlfl1BcE9mdVPbQIOA/exec';
+const $ = s => document.querySelector(s), esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const mem = { get(k) { try { return localStorage.getItem('sb_' + k) || ''; } catch (e) { return ''; } }, set(k, v) { try { localStorage.setItem('sb_' + k, v); } catch (e) {} } };
+let S = null, tab = 'draw', me = mem.get('me'), pin = mem.get('pin'), last = 0, seq = 0, cur = null, busy = false;
+const done = m => m.sa !== null && m.sb !== null, ps = m => m.a.concat(m.b), all = () => [...new Set(S.matches.flatMap(ps))];
+const at = t => new Date(S.event.date + 'T' + t + ':00+09:00').getTime();
+const nm = n => `<span class="${n === me ? 'me' : ''}">${esc(n)}</span>`;
+/* 여복에 나온 사람과 혼복의 두 번째 사람은 여자 */
+function women() { const w = new Set(); S.matches.forEach(m => { if (m.type === '여복') ps(m).forEach(p => w.add(p)); if (m.type === '혼복') { w.add(m.a[1]); w.add(m.b[1]); } }); return w; }
 
+async function call(body) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 20000);
+  try { const r = await fetch(API, body ? { method: 'POST', body: JSON.stringify(body), signal: c.signal } : { cache: 'no-store', signal: c.signal }); if (!r.ok) throw Error(r.status); return await r.json(); } finally { clearTimeout(t); }
+}
+function stat(t, bad) { $('#stxt').textContent = t; $('#sync').classList.toggle('err', !!bad); }
+function take(s) { S = s; last = Date.now(); const d = new Date(last); stat(`${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')} 기준 · 자동으로 갱신됩니다`); render(); }
+async function load() {
+  if (!API) return stat('점수 서버 주소가 아직 연결되지 않았습니다', true);
+  const n = ++seq;
+  try { const s = await call(); if (n === seq && !busy && s.ok) take(s); } catch (e) { if (n === seq) stat('연결이 끊겼습니다. 잠시 뒤 다시 시도합니다', true); }
+}
+function match(m) {
+  const d = done(m);
+  const T = pin ? 'button' : 'div';
+  return `<${T} ${pin ? 'type="button"' : ''} class="m" data-id="${m.id}"><div class="mt"><span>${m.court}코트</span><span class="tag ${esc(m.type)}">${esc(m.type)}</span>${pin && d ? '<em>수정</em>' : ''}</div><div class="vs"><div class="tm ${d && m.sa > m.sb ? 'win' : ''}">${m.a.map(nm).join(' ')}</div><div class="sc ${d ? '' : pin ? 'no' : 'wait'}">${d ? m.sa + ' : ' + m.sb : pin ? '점수 입력' : 'VS'}</div><div class="tm ${d && m.sb > m.sa ? 'win' : ''}">${m.b.map(nm).join(' ')}</div></div></${T}>`;
+}
+function phase(i) { const n = Date.now(), [s, e] = S.rounds[i]; return n >= at(s) && n < at(e) ? `종료 벨까지 ${Math.ceil((at(e) - n) / 60000)}분` : ''; }
+function vDraw() {
+  return S.rounds.map((r, i) => { const ms = S.matches.filter(m => m.round === i + 1), u = new Set(ms.flatMap(ps)), p = phase(i);
+    return `<section class="card ${p ? 'now' : ''}"><div class="rh"><span>${i + 1}타임</span><small>${p || esc(r[0]) + ' ~ ' + esc(r[1])}</small></div>${ms.map(match).join('')}<div class="rest">휴식: ${all().filter(x => !u.has(x)).sort().map(nm).join(', ')}</div></section>`; }).join('')
+    + `<section class="card"><ul class="rules">${S.event.rules.map(x => `<li>${esc(x)}</li>`).join('')}</ul></section>`;
+}
+function table(names) {
+  const R = names.map(n => { const r = { n, w: 0, d: 0, l: 0, f: 0 }; S.matches.filter(m => done(m) && ps(m).includes(n)).forEach(m => { const g = (m.a.includes(n) ? 1 : -1) * (m.sa - m.sb); r.f += g; g > 0 ? r.w++ : g < 0 ? r.l++ : r.d++; }); return r; });
+  R.sort((a, b) => b.w - a.w || b.f - a.f || a.n.localeCompare(b.n, 'ko'));
+  const any = R.some(r => r.w + r.d + r.l);
+  return '<table><tr><th>순위</th><th>이름</th><th>승</th><th>무</th><th>패</th><th>득실차</th></tr>' + R.map(r => { const k = any ? 1 + R.filter(x => x.w > r.w || x.w === r.w && x.f > r.f).length : '-'; return `<tr class="${k === 1 ? 'top' : ''}"><td>${k}</td><td class="n">${nm(r.n)}</td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td>${r.f > 0 ? '+' : ''}${r.f}</td></tr>`; }).join('') + '</table>';
+}
+function vRank() {
+  const w = women(), a = all(), n = S.matches.filter(done).length;
+  return `<p class="hint">${S.matches.length}경기 중 ${n}경기 입력됨 · 승수, 게임 득실차 순</p>` + [['남자', a.filter(x => !w.has(x))], ['여자', a.filter(x => w.has(x))]].map(([t, l]) => `<section class="card"><div class="rh">${t}</div>${table(l)}</section>`).join('');
+}
+function vMine() {
+  let h = `<section class="card"><label class="pick">내 이름<select id="who"><option value="">선택하세요</option>${all().sort().map(n => `<option ${n === me ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`;
+  const my = S.matches.filter(m => ps(m).includes(me)); if (!my.length) return h + '</section>';
+  const nx = my.find(m => !done(m));
+  if (nx) { const t = nx.a.includes(me) ? nx.a : nx.b, o = t === nx.a ? nx.b : nx.a; h += `<div class="next">다음 경기<br><b>${nx.round}타임 ${esc(S.rounds[nx.round - 1][0])} · ${nx.court}코트</b><br>파트너 ${esc(t.find(x => x !== me) || '')} / 상대 ${o.map(esc).join(', ')}</div>`; }
+  else h += '<div class="next"><b>오늘 경기를 모두 마쳤습니다</b></div>';
+  return h + '</section>' + S.rounds.map((r, i) => { const m = my.find(x => x.round === i + 1); return `<section class="card"><div class="rh"><span>${i + 1}타임</span><small>${esc(r[0])} ~ ${esc(r[1])}</small></div>${m ? match(m) : '<div class="rest">휴식</div>'}</section>`; }).join('');
+}
+function render() {
+  if (!S || document.activeElement && document.activeElement.id === 'who') return;
+  $('#title').textContent = S.event.title; document.title = S.event.title; const d = new Date(S.event.date + 'T12:00:00+09:00');
+  $('#sub').textContent = `${d.getMonth() + 1}월 ${d.getDate()}일(${'일월화수목금토'[d.getDay()]}) · ${S.event.place}`;
+  $('#main').innerHTML = { draw: vDraw, rank: vRank, mine: vMine }[tab]();
+}
+/* 점수 입력 */
+function open_(id) {
+  const m = S.matches.find(x => x.id === id); cur = { id, sa: m.sa ?? 0, sb: m.sb ?? 0, prev: [m.sa, m.sb]};
+  $('#dt').textContent = `${m.round}타임 ${m.court}코트 ${m.type}`; $('#del').hidden = !done(m); $('#msg').textContent = ''; $('#ok').textContent = '저장';
+  $('#steps').innerHTML = [['sa', m.a], ['sb', m.b]].map(([k, t]) => `<div class="step"><b>${t.map(esc).join('<br>')}</b><button type="button" data-k="${k}" data-v="-1" aria-label="${esc(t.join(' '))} 1점 빼기">−</button><output id="o_${k}">${cur[k]}</output><button type="button" data-k="${k}" data-v="1" aria-label="${esc(t.join(' '))} 1점 더하기">+</button></div>`).join('');
+  $('#dlg').showModal();
+}
+async function send(clear) {
+  if (busy) return;
+  busy = true; seq++; $('#ok').disabled = $('#del').disabled = true; $('#msg').textContent = '저장하는 중…';
+  try {
+    const r = await call({ pin, id: cur.id, sa: clear ? null : cur.sa, sb: clear ? null : cur.sb, prev: cur.prev });
+    if (r.ok) { take(r); $('#dlg').close(); toast(clear ? '점수를 지웠습니다' : '저장했습니다'); }
+    else if (r.error === 'conflict') { const m = r.state.matches.find(x => x.id === cur.id); take(r.state); cur.prev = [m.sa, m.sb]; $('#del').hidden = !done(m); $('#msg').textContent = done(m) ? `다른 기기에서 ${m.sa} : ${m.sb}로 바뀌어 있습니다. 바꾸려면 한 번 더 누르세요` : '다른 기기에서 점수를 지웠습니다. 다시 저장하려면 한 번 더 누르세요'; }
+    else if (r.error === 'pin') { setPin(''); $('#dlg').close(); toast('비밀번호가 바뀌었습니다. 다시 로그인해 주세요'); }
+    else $('#msg').textContent = r.error === 'busy' ? '아직 앞의 저장이 끝나지 않았습니다. 다시 눌러 주세요' : '저장하지 못했습니다. 점수를 확인해 주세요';
+  } catch (e) { $('#msg').textContent = '연결이 불안정해 저장을 확인하지 못했습니다. 다시 눌러 주세요'; }
+  busy = false; $('#ok').disabled = $('#del').disabled = false;
+}
+function setPin(p) { pin = p; mem.set('pin', p); $('#lock').textContent = p ? '점수 입력 끝내기 (로그아웃)' : '점수 입력자 로그인'; render(); }
+$('#lock').onclick = () => { if (pin) return setPin(''); $('#pin').value = ''; $('#lm').textContent = ''; $('#ld').showModal(); };
+$('#lno').onclick = () => $('#ld').close();
+$('#lf').onsubmit = async e => {
+  e.preventDefault(); const p = $('#pin').value.trim(); if (!p) return; $('#lok').disabled = true; $('#lm').textContent = '확인하는 중…';
+  try { const r = await call({ pin: p, check: true }); if (r.ok) { take(r); setPin(p); $('#ld').close(); toast('이제 경기를 눌러 점수를 넣으세요'); } else $('#lm').textContent = '비밀번호가 맞지 않습니다'; } catch (x) { $('#lm').textContent = '연결이 불안정합니다. 다시 눌러 주세요'; }
+  $('#lok').disabled = false;
+};
+function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 1800); }
+$('#main').addEventListener('click', e => { const b = e.target.closest('button.m'); if (b) open_(+b.dataset.id); });
+$('#main').addEventListener('change', e => { if (e.target.id === 'who') { me = e.target.value; mem.set('me', me); e.target.blur(); render(); } });
+$('#steps').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || busy) return; const k = b.dataset.k; cur[k] = Math.min(30, Math.max(0, cur[k] + +b.dataset.v)); $('#o_' + k).textContent = cur[k]; });
+$('#ok').onclick = () => send(false); $('#del').onclick = () => send(true); $('#no').onclick = () => $('#dlg').close();
+$('#re').onclick = () => { stat('불러오는 중…'); load(); };
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => { tab = b.dataset.t; document.querySelectorAll('nav button').forEach(x => x.setAttribute('aria-selected', x === b)); scrollTo(0, 0); render(); });
+setInterval(() => { if (!document.hidden) load(); }, 20000); document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - last > 3000) load(); });
+setPin(pin); load();
+</script>
+</body>
+</html>
