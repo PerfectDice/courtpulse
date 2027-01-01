@@ -65,12 +65,11 @@ async function call(body) {
 function stat(t, bad) { $('#stxt').textContent = t; $('#sync').classList.toggle('err', !!bad); }
 /* 시간표 변경(12-31): 14시부터 코트 2면. 서버의 시간표 대신 이 값을 쓴다. move = 경기 번호: [타임, 코트], swap = 경기 번호: [원래 이름, 바꾼 이름] */
 const PLAN = { rounds: [['12:00', '12:30'], ['12:30', '13:00'], ['13:00', '13:30'], ['13:30', '14:00'], ['14:05', '14:35']], move: { 16: [3, 4], 17: [5, 2] }, swap: { 16: ['김민정', '김경현'], 17: ['김경현', '김민정'] } };
-const BELL = 3 * 60000; /* 끝나기 3분 전 벨 */
 function plan(s) {
   s.rounds = PLAN.rounds;
   s.matches.forEach(m => { const v = PLAN.move[m.id], w = PLAN.swap[m.id]; if (v) [m.round, m.court] = v; if (w) for (const t of [m.a, m.b]) t.forEach((n, i) => { if (n === w[0]) t[i] = w[1]; }); });
   s.matches.sort((a, b) => a.round - b.round || a.court - b.court);
-  s.event.rules = s.event.rules.map(x => x.startsWith('최대 30분') ? '한 타임 30분(교대 포함), 끝나기 3분 전 벨이 울리면 치던 게임까지만' : x).concat('14시부터 코트 2면');
+  s.event.rules = ['전원 4경기, 노애드', '6게임 선취, 5:5는 무승부', '중간에 끊지 않고 끝까지', '2타임부터는 예정 시각, 앞 경기가 끝나는 대로 바로 시작', '14시부터 코트 2면'];
   return s;
 }
 function take(s) { S = plan(s); last = Date.now(); const d = new Date(last); stat(`${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')} 기준 · 자동으로 갱신됩니다`); render(); }
@@ -84,10 +83,9 @@ function match(m) {
   const T = pin ? 'button' : 'div';
   return `<${T} ${pin ? 'type="button"' : ''} class="m" data-id="${m.id}"><div class="mt"><span>${m.court}코트</span><span class="tag ${esc(m.type)}">${esc(m.type)}</span>${pin && d ? '<em>수정</em>' : ''}</div><div class="vs"><div class="tm ${d && m.sa > m.sb ? 'win' : ''}">${m.a.map(nm).join(' ')}</div><div class="sc ${d ? '' : pin ? 'no' : 'wait'}">${d ? m.sa + ' : ' + m.sb : pin ? '점수 입력' : 'VS'}</div><div class="tm ${d && m.sb > m.sa ? 'win' : ''}">${m.b.map(nm).join(' ')}</div></div></${T}>`;
 }
-function phase(i) { const n = Date.now(), [s, e] = S.rounds[i]; return n >= at(s) && n < at(e) ? n < at(e) - BELL ? `종료 벨까지 ${Math.ceil((at(e) - BELL - n) / 60000)}분` : '종료 벨 · 치던 게임까지만' : ''; }
 function vDraw() {
-  return S.rounds.map((r, i) => { const ms = S.matches.filter(m => m.round === i + 1), u = new Set(ms.flatMap(ps)), p = phase(i);
-    return `<section class="card ${p ? 'now' : ''}"><div class="rh"><span>${i + 1}타임</span><small>${p || esc(r[0]) + ' ~ ' + esc(r[1])}</small></div>${ms.map(match).join('')}${i === 3 ? '<div class="rest">4코트: 빈 코트 (몸풀기, 자유 랠리)</div>' : ''}<div class="rest">휴식: ${all().filter(x => !u.has(x)).sort().map(nm).join(', ')}</div></section>`; }).join('')
+  return S.rounds.map((r, i) => { const ms = S.matches.filter(m => m.round === i + 1), u = new Set(ms.flatMap(ps));
+    return `<section class="card"><div class="rh"><span>${i + 1}타임</span><small>${esc(r[0])} 시작</small></div>${ms.map(match).join('')}${i === 3 ? '<div class="rest">4코트: 빈 코트 (몸풀기, 자유 랠리)</div>' : ''}<div class="rest">휴식: ${all().filter(x => !u.has(x)).sort().map(nm).join(', ')}</div></section>`; }).join('')
     + `<section class="card"><ul class="rules">${S.event.rules.map(x => `<li>${esc(x)}</li>`).join('')}</ul></section>`;
 }
 function table(names) {
@@ -106,7 +104,7 @@ function vMine() {
   const nx = my.find(m => !done(m));
   if (nx) { const t = nx.a.includes(me) ? nx.a : nx.b, o = t === nx.a ? nx.b : nx.a; h += `<div class="next">다음 경기<br><b>${nx.round}타임 ${esc(S.rounds[nx.round - 1][0])} · ${nx.court}코트</b><br>파트너 ${esc(t.find(x => x !== me) || '')} / 상대 ${o.map(esc).join(', ')}</div>`; }
   else h += '<div class="next"><b>오늘 경기를 모두 마쳤습니다</b></div>';
-  return h + '</section>' + S.rounds.map((r, i) => { const m = my.find(x => x.round === i + 1); return `<section class="card"><div class="rh"><span>${i + 1}타임</span><small>${esc(r[0])} ~ ${esc(r[1])}</small></div>${m ? match(m) : '<div class="rest">휴식</div>'}</section>`; }).join('');
+  return h + '</section>' + S.rounds.map((r, i) => { const m = my.find(x => x.round === i + 1); return `<section class="card"><div class="rh"><span>${i + 1}타임</span><small>${esc(r[0])} 시작</small></div>${m ? match(m) : '<div class="rest">휴식</div>'}</section>`; }).join('');
 }
 function render() {
   if (!S || document.activeElement && document.activeElement.id === 'who') return;
